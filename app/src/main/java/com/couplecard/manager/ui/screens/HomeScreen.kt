@@ -100,6 +100,7 @@ fun HomeScreen(
     var dialogInitialSource by remember { mutableStateOf("PASTE") }
     var editingTx by remember { mutableStateOf<CardTransaction?>(null) }
     var showTransactionDetails by remember { mutableStateOf(false) }
+    var selectedDetailCardId by remember(ownerFilter, ymStr) { mutableStateOf<String?>(null) }
     var showClearAllConfirm by remember { mutableStateOf(false) }
     val notifEnabled = remember(isScanning, transactions.size) {
         viewModel.isNotificationListenerEnabled(context)
@@ -481,10 +482,15 @@ fun HomeScreen(
                 }
             }
 
-            // 5. 해당 월 상세 결제 내역 토글 버튼 (기본값 숨김 -> 버튼 클릭 시 표시)
+            // 5. 해당 월 상세 결제 내역 토글 버튼 (클릭 시 먼저 카드 선택 UI 표시 -> 카드 선택 시 상세내역 표시)
             item {
                 OutlinedButton(
-                    onClick = { showTransactionDetails = !showTransactionDetails },
+                    onClick = {
+                        showTransactionDetails = !showTransactionDetails
+                        if (!showTransactionDetails) {
+                            selectedDetailCardId = null
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -507,53 +513,179 @@ fun HomeScreen(
             }
 
             if (showTransactionDetails) {
+                // Step 1: 카드 선택 UI
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    val txGroupedByCard = remember(monthTxList) { monthTxList.groupBy { it.cardId } }
+                    val cardsForSelection = remember(filteredCards, txGroupedByCard) {
+                        filteredCards.sortedByDescending { (txGroupedByCard[it.id]?.size ?: 0) }
+                    }
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = CardWhite),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Text(
-                            text = "내역을 탭하면 수정 또는 실적제외 전환 가능",
-                            fontSize = 11.sp,
-                            color = SlateTextSecondary
-                        )
-                        if (transactions.isNotEmpty()) {
-                            TextButton(
-                                onClick = { showClearAllConfirm = true },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier.height(26.dp)
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("전체 일괄 삭제", fontSize = 11.sp, color = RoseRed, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "💳 상세 내역을 볼 카드를 선택하세요",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = SlateTextPrimary
+                                )
+                                if (transactions.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = { showClearAllConfirm = true },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(26.dp)
+                                    ) {
+                                        Text("전체 일괄 삭제", fontSize = 11.sp, color = RoseRed, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            if (monthTxList.isEmpty()) {
+                                Text(
+                                    text = "${selectedYm.monthValue}월에 수집된 결제 내역이 없습니다.",
+                                    fontSize = 12.sp,
+                                    color = SlateTextSecondary
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    cardsForSelection.forEach { card ->
+                                        val cardTxs = txGroupedByCard[card.id].orEmpty()
+                                        if (cardTxs.isNotEmpty()) {
+                                            val cardSum = cardTxs.sumOf { if (it.isCancelled) -it.amount else it.amount }.coerceAtLeast(0L)
+                                            val isSelected = selectedDetailCardId == card.id
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (isSelected) PrimaryBlueLight else Color(0xFFF8FAFC))
+                                                    .clickable {
+                                                        selectedDetailCardId = if (isSelected) null else card.id
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    CardColorDot(card.colorHex)
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Column {
+                                                        Text(
+                                                            text = card.name,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                            color = if (isSelected) PrimaryBlue else SlateTextPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${card.owner.displayName} · ${cardTxs.size}건",
+                                                            fontSize = 11.sp,
+                                                            color = SlateTextSecondary
+                                                        )
+                                                    }
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = formatWon(cardSum),
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSelected) PrimaryBlue else SlateTextPrimary
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = if (isSelected) Icons.Default.KeyboardArrowUp else Icons.Default.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = if (isSelected) PrimaryBlue else SlateTextSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 카드 전체 보기 옵션 버튼 (맨 아래 보조 옵션)
+                                    val allSelected = selectedDetailCardId == "__ALL__"
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (allSelected) PrimaryBlueLight else Color(0xFFF1F5F9))
+                                            .clickable {
+                                                selectedDetailCardId = if (allSelected) null else "__ALL__"
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "📋 전체 카드 내역 한꺼번에 보기 (${monthTxList.size}건)",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (allSelected) PrimaryBlue else SlateTextSecondary
+                                        )
+                                        Icon(
+                                            imageVector = if (allSelected) Icons.Default.KeyboardArrowUp else Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = if (allSelected) PrimaryBlue else SlateTextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                if (monthTxList.isEmpty()) {
+                // Step 2: 카드를 선택한 경우에만 해당 카드 상세 내역 표시!
+                val selectedCardTxList = remember(monthTxList, selectedDetailCardId) {
+                    when (selectedDetailCardId) {
+                        null -> emptyList()
+                        "__ALL__" -> monthTxList
+                        else -> monthTxList.filter { it.cardId == selectedDetailCardId }
+                    }
+                }
+
+                if (selectedDetailCardId != null) {
+                    val selectedCardName = if (selectedDetailCardId == "__ALL__") {
+                        "전체 카드"
+                    } else {
+                        cards.find { it.id == selectedDetailCardId }?.name ?: "선택 카드"
+                    }
+
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = CardWhite),
-                            shape = RoundedCornerShape(16.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("아직 등록된 결제 내역이 없습니다.", fontWeight = FontWeight.SemiBold)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "상단 [메시지 수집 및 분석] 버튼을 눌러 결제 문자를 수집해 보세요.",
-                                    fontSize = 12.sp,
-                                    color = SlateTextSecondary
-                                )
-                            }
+                            Text(
+                                text = "📌 $selectedCardName 상세 (${selectedCardTxList.size}건)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = PrimaryBlue
+                            )
+                            Text(
+                                text = "내역 탭하여 수정 / 실적제외",
+                                fontSize = 11.sp,
+                                color = SlateTextSecondary
+                            )
                         }
                     }
-                } else {
-                    items(monthTxList, key = { it.id }) { tx ->
+
+                    items(selectedCardTxList, key = { it.id }) { tx ->
                         val card = cards.find { it.id == tx.cardId }
                         val timeLabel = remember(tx.timestamp) {
                             Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault())

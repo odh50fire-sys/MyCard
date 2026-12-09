@@ -26,6 +26,7 @@ class CardRepository(private val context: Context) {
     private val gson = Gson()
     private val prefs = context.getSharedPreferences("couple_card_prefs", Context.MODE_PRIVATE)
     private val storageFile = File(context.filesDir, "couple_card_bundle_v1.json")
+    private val backupFile = File(context.filesDir, "couple_card_bundle_v1.bak.json")
     private val mutex = Mutex()
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val firebaseManager = FirebaseSyncManager(context, gson)
@@ -94,28 +95,117 @@ class CardRepository(private val context: Context) {
 
     private fun loadFirebaseConfig(): FirebaseSyncConfig {
         val raw = prefs.getString("firebase_config_json", null) ?: return FirebaseSyncConfig()
-        return runCatching { gson.fromJson(raw, FirebaseSyncConfig::class.java) }.getOrDefault(FirebaseSyncConfig())
+        val parsed = runCatching { gson.fromJson(raw, FirebaseSyncConfig::class.java) }.getOrNull()
+            ?: return FirebaseSyncConfig()
+        return parsed.copy(
+            projectId = (parsed.projectId as String?) ?: "",
+            apiKey = (parsed.apiKey as String?) ?: "",
+            applicationId = (parsed.applicationId as String?) ?: "1:000000000000:android:couplecardmanager",
+            coupleRoomCode = (parsed.coupleRoomCode as String?) ?: "dongho-heejung-card",
+            kakaoRestApiKey = (parsed.kakaoRestApiKey as String?) ?: ""
+        )
+    }
+
+    private fun readBundleFromFile(file: File): CoupleSharedBundle? {
+        if (!file.exists()) return null
+        return runCatching {
+            val raw = gson.fromJson(file.readText(Charsets.UTF_8), CoupleSharedBundle::class.java)
+            raw?.let { sanitizeBundle(it) }
+        }.getOrNull()
+    }
+
+    /**
+     * APK 버전 업그레이드 시 구버전 JSON에 없는 신규 필드를 Gson이 null로 채우는 문제를 방지하는 안전 마이그레이션
+     */
+    @Suppress("USELESS_ELVIS", "UNCHECKED_CAST")
+    private fun sanitizeBundle(raw: CoupleSharedBundle): CoupleSharedBundle {
+        val safeCards = ((raw.cards as List<CardProfile>?) ?: emptyList()).map { sanitizeCard(it) }
+        val safeTxs = ((raw.transactions as List<CardTransaction>?) ?: emptyList()).map { sanitizeTransaction(it) }
+        val safePatterns = ((raw.customPatterns as List<CustomMessagePattern>?) ?: emptyList()).map { pat ->
+            pat.copy(
+                id = (pat.id as String?) ?: java.util.UUID.randomUUID().toString(),
+                cardId = (pat.cardId as String?) ?: "",
+                owner = (pat.owner as CardOwner?) ?: CardOwner.DONGHO,
+                patternName = (pat.patternName as String?) ?: "",
+                mustContainKeywords = (pat.mustContainKeywords as List<String>?) ?: emptyList(),
+                sampleMessage = (pat.sampleMessage as String?) ?: ""
+            )
+        }
+        val rawTax = (raw.taxSettings as TaxSettings?) ?: TaxSettings()
+        val safeTax = rawTax.copy(
+            mode = (rawTax.mode as TaxFilingMode?) ?: TaxFilingMode.DUAL_INCOME
+        )
+        return raw.copy(
+            cards = safeCards,
+            transactions = safeTxs,
+            customPatterns = safePatterns,
+            taxSettings = safeTax
+        )
+    }
+
+    @Suppress("USELESS_ELVIS")
+    private fun sanitizeCard(card: CardProfile): CardProfile {
+        val safeBenefits = ((card.benefits as List<BenefitRule>?) ?: emptyList()).map { r ->
+            r.copy(
+                id = (r.id as String?) ?: java.util.UUID.randomUUID().toString(),
+                title = (r.title as String?) ?: "",
+                category = (r.category as BenefitCategory?) ?: BenefitCategory.ALL,
+                keywords = (r.keywords as List<String>?) ?: emptyList(),
+                description = (r.description as String?) ?: ""
+            )
+        }
+        return card.copy(
+            id = (card.id as String?) ?: java.util.UUID.randomUUID().toString(),
+            name = (card.name as String?) ?: "",
+            issuer = (card.issuer as String?) ?: "",
+            owner = (card.owner as CardOwner?) ?: CardOwner.DONGHO,
+            cardType = (card.cardType as CardType?) ?: CardType.CREDIT,
+            sharedMonthlyCapTiers = (card.sharedMonthlyCapTiers as Map<Int, Long>?) ?: emptyMap(),
+            performanceAdjustments = (card.performanceAdjustments as Map<String, Long>?) ?: emptyMap(),
+            autoExcludeKeywords = (card.autoExcludeKeywords as List<String>?) ?: emptyList(),
+            cardNumberDigits = (card.cardNumberDigits as String?) ?: "",
+            smsMatchKeywords = (card.smsMatchKeywords as List<String>?) ?: emptyList(),
+            benefits = safeBenefits,
+            memo = (card.memo as String?) ?: ""
+        )
+    }
+
+    @Suppress("USELESS_ELVIS")
+    private fun sanitizeTransaction(tx: CardTransaction): CardTransaction {
+        return tx.copy(
+            id = (tx.id as String?) ?: java.util.UUID.randomUUID().toString(),
+            cardId = (tx.cardId as String?) ?: "",
+            owner = (tx.owner as CardOwner?) ?: CardOwner.DONGHO,
+            merchant = (tx.merchant as String?) ?: "",
+            category = (tx.category as BenefitCategory?) ?: BenefitCategory.ALL,
+            yearMonth = (tx.yearMonth as String?) ?: "",
+            rawMessage = (tx.rawMessage as String?) ?: "",
+            source = (tx.source as String?) ?: "MANUAL"
+        )
     }
 
     private fun loadLocalBundle() {
-        val bundle = if (storageFile.exists()) {
-            runCatching {
-                gson.fromJson(storageFile.readText(Charsets.UTF_8), CoupleSharedBundle::class.java)
-            }.getOrNull()
-        } else null
+        val bundle = readBundleFromFile(storageFile) ?: readBundleFromFile(backupFile)
 
         if (bundle != null && bundle.cards.isNotEmpty()) {
             _cards.value = bundle.cards.sortedBy { it.sortOrder }
             _transactions.value = bundle.transactions.sortedByDescending { it.timestamp }
             _customPatterns.value = bundle.customPatterns
             _taxSettings.value = bundle.taxSettings
-        } else {
+        } else if (!storageFile.exists() && !backupFile.exists()) {
+            // 최초 실행일 때만 12종 초기 프리셋 생성 (기존 파일이 손상/존재하는 경우 덮어쓰기 방지)
             val initialCards = DefaultCardsPreset.createInitial12Cards()
             _cards.value = initialCards
             _transactions.value = emptyList()
             _customPatterns.value = emptyList()
             _taxSettings.value = TaxSettings()
             persistLocalNow()
+        } else {
+            // 기존 파일이 존재하지만 카드가 비어있는 등 예외 상황에서도 거래내역/설정은 최대한 복원
+            _cards.value = bundle?.cards?.takeIf { it.isNotEmpty() } ?: DefaultCardsPreset.createInitial12Cards()
+            _transactions.value = bundle?.transactions ?: emptyList()
+            _customPatterns.value = bundle?.customPatterns ?: emptyList()
+            _taxSettings.value = bundle?.taxSettings ?: TaxSettings()
         }
     }
 
@@ -128,9 +218,13 @@ class CardRepository(private val context: Context) {
                 taxSettings = _taxSettings.value,
                 updatedAt = System.currentTimeMillis()
             )
+            val json = gson.toJson(bundle)
             val tmpFile = File(context.filesDir, "couple_card_bundle_v1.tmp")
-            tmpFile.writeText(gson.toJson(bundle), Charsets.UTF_8)
-            if (storageFile.exists()) storageFile.delete()
+            tmpFile.writeText(json, Charsets.UTF_8)
+            if (storageFile.exists()) {
+                runCatching { storageFile.copyTo(backupFile, overwrite = true) }
+                storageFile.delete()
+            }
             tmpFile.renameTo(storageFile)
         }
     }
@@ -163,7 +257,7 @@ class CardRepository(private val context: Context) {
                 repoScope.launch {
                     mutex.withLock {
                         if (!remoteCards.isNullOrEmpty()) {
-                            _cards.value = remoteCards.sortedBy { it.sortOrder }
+                            _cards.value = remoteCards.map { sanitizeCard(it) }.sortedBy { it.sortOrder }
                         }
                         if (remotePatterns != null) {
                             _customPatterns.value = remotePatterns
@@ -184,7 +278,7 @@ class CardRepository(private val context: Context) {
                         if (remoteTxs.isNotEmpty() || _transactions.value.isEmpty()) {
                             val mergedMap = LinkedHashMap<String, CardTransaction>()
                             _transactions.value.forEach { mergedMap[it.id] = it }
-                            remoteTxs.forEach { mergedMap[it.id] = it }
+                            remoteTxs.map { sanitizeTransaction(it) }.forEach { mergedMap[it.id] = it }
                             _transactions.value = mergedMap.values.sortedByDescending { it.timestamp }
                             persistLocalNow()
                         }
