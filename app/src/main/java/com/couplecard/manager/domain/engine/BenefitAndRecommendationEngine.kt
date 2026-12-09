@@ -152,10 +152,20 @@ object BenefitAndRecommendationEngine {
         val list1NotYet = mutableListOf<EnrichedBenefitItem>()
         val list2Items = mutableListOf<EnrichedBenefitItem>()
 
+        // 각 섹션 정렬 시 전월실적 미충족 상태여도 원래 할인율/정액 기준으로 높은 혜택이 먼저 보이도록 계산값 반영
+        fun buildForDetailSort(card: CardProfile, rule: BenefitRule, tier: Int): EnrichedBenefitItem {
+            val item = buildEnrichedBenefit(card, rule, tier, currentMonthTxs)
+            return if (item.estimatedSavingForSample > 0L) item
+            else {
+                val potentialSaving = CardMessageParser.calculateRuleBenefitForTx(rule, 30_000L, maxOf(tier, 1))
+                item.copy(estimatedSavingForSample = potentialSaving)
+            }
+        }
+
         for (card in filteredCards) {
             val tier = tierResolver(card)
             for (rule in card.benefits) {
-                val item = buildEnrichedBenefit(card, rule, tier, currentMonthTxs)
+                val item = buildForDetailSort(card, rule, tier)
                 when {
                     rule.requiredPrevMonthSpend == 0L -> noPerf += item
                     card.isTargetPerformanceList && item.isCurrentlyActive -> list1Ok += item
@@ -165,11 +175,16 @@ object BenefitAndRecommendationEngine {
             }
         }
 
+        val benefitOrderComparator = compareByDescending<EnrichedBenefitItem> { !it.isCapExhausted }
+            .thenByDescending { it.estimatedSavingForSample }
+            .thenByDescending { it.activeRatePercent }
+            .thenByDescending { it.rule.fixedDiscountAmount }
+
         return CategorizedBenefitSections(
-            noPerformanceNeeded = noPerf,
-            list1Satisfied = list1Ok,
-            list1Unsatisfied = list1NotYet,
-            list2Benefits = list2Items
+            noPerformanceNeeded = noPerf.sortedWith(benefitOrderComparator),
+            list1Satisfied = list1Ok.sortedWith(benefitOrderComparator),
+            list1Unsatisfied = list1NotYet.sortedWith(benefitOrderComparator),
+            list2Benefits = list2Items.sortedWith(benefitOrderComparator)
         )
     }
 

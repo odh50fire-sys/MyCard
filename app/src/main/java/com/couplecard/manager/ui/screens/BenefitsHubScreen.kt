@@ -321,59 +321,59 @@ private fun BenefitDetailsTab(viewModel: MainViewModel) {
             )
         }
 
-        // 섹션 1: 무실적 혜택 (최상단 우선 표시)
+        // 섹션 1: 무실적 혜택 (최상단 우선 표시 · 할인 높은 순)
         item {
             SectionHeader(
                 title = "🌟 1. 실적 안 채워도 항상 받는 무실적 혜택 (${sections.noPerformanceNeeded.size})",
-                subtitle = "전월 실적에 상관없이 언제든 즉시 적용되는 혜택입니다."
+                subtitle = "전월 실적에 상관없이 언제든 즉시 적용됩니다. (할인 혜택 높은 순 정렬)"
             )
         }
         items(sections.noPerformanceNeeded, key = { "S1_${it.card.id}_${it.rule.id}" }) { item ->
             BenefitItemCard(item = item)
         }
 
-        // 섹션 2: 리스트1 중 전월 실적 완벽 달성 카드 혜택
+        // 섹션 2: 실적필요 중 전월 실적 완벽 달성 카드 혜택
         item {
             Spacer(modifier = Modifier.height(6.dp))
             SectionHeader(
-                title = "🟢 2. 실적 관리 카드(리스트1) 중 전월 실적 달성 완료 (${sections.list1Satisfied.size})",
-                subtitle = "지난달 실적을 충족하여 이번 달 바로 혜택을 받을 수 있습니다."
+                title = "🟢 2. [실적필요] 중 전월 실적 달성 완료 (${sections.list1Satisfied.size})",
+                subtitle = "지난달 실적을 충족하여 이번 달 바로 혜택을 받을 수 있습니다. (할인 높은 순)"
             )
         }
         if (sections.list1Satisfied.isEmpty()) {
-            item { EmptySectionHint("전월 실적을 달성한 리스트1 조건부 혜택이 없습니다.") }
+            item { EmptySectionHint("전월 실적을 달성한 [실적필요] 조건부 혜택이 없습니다.") }
         } else {
             items(sections.list1Satisfied, key = { "S2_${it.card.id}_${it.rule.id}" }) { item ->
                 BenefitItemCard(item = item)
             }
         }
 
-        // 섹션 3: 리스트1 중 전월 실적 미충족 카드 혜택
+        // 섹션 3: 실적필요 중 전월 실적 미충족 카드 혜택
         item {
             Spacer(modifier = Modifier.height(6.dp))
             SectionHeader(
-                title = "🟡 3. 실적 관리 카드(리스트1) 중 전월 실적 미달성 (${sections.list1Unsatisfied.size})",
-                subtitle = "지난달 실적이 부족해 이번 달은 비활성 상태입니다. (이번 달 실적을 채우면 다음 달 활성화)"
+                title = "🟡 3. [실적필요] 중 전월 실적 미달성 (${sections.list1Unsatisfied.size})",
+                subtitle = "지난달 실적이 부족해 이번 달은 비활성 상태입니다. (할인 높은 순)"
             )
         }
         if (sections.list1Unsatisfied.isEmpty()) {
-            item { EmptySectionHint("미달성 상태인 리스트1 혜택이 없습니다.") }
+            item { EmptySectionHint("미달성 상태인 [실적필요] 혜택이 없습니다.") }
         } else {
             items(sections.list1Unsatisfied, key = { "S3_${it.card.id}_${it.rule.id}" }) { item ->
                 BenefitItemCard(item = item)
             }
         }
 
-        // 섹션 4: 리스트2 (실적 채우지 않을 카드) 혜택
+        // 섹션 4: 실적제외 (실적 채우지 않을 카드) 혜택
         item {
             Spacer(modifier = Modifier.height(6.dp))
             SectionHeader(
-                title = "⚪ 4. 실적 미관리 카드(리스트2) 혜택 (${sections.list2Benefits.size})",
-                subtitle = "실적을 채우지 않기로 분류해 둔 카드들의 조건부 혜택입니다."
+                title = "⚪ 4. [실적제외] 카드의 조건부 혜택 (${sections.list2Benefits.size})",
+                subtitle = "실적을 채우지 않기로 분류해 둔 카드들의 조건부 혜택입니다. (할인 높은 순)"
             )
         }
         if (sections.list2Benefits.isEmpty()) {
-            item { EmptySectionHint("리스트 2로 옮겨둔 조건부 혜택 카드가 없습니다.") }
+            item { EmptySectionHint("[실적제외]로 옮겨둔 조건부 혜택 카드가 없습니다.") }
         } else {
             items(sections.list2Benefits, key = { "S4_${it.card.id}_${it.rule.id}" }) { item ->
                 BenefitItemCard(item = item)
@@ -474,6 +474,19 @@ fun BenefitItemCard(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp,
                         color = EmeraldGreen
+                    )
+                } else if (sampleAmount == null && (item.activeRatePercent > 0.0 || item.rule.fixedDiscountAmount > 0L)) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val badgeText = when {
+                        item.rule.fixedDiscountAmount > 0L && item.activeRatePercent <= 0.0 -> formatWon(item.rule.fixedDiscountAmount)
+                        item.activeRatePercent % 1.0 == 0.0 -> "${item.activeRatePercent.toInt()}%"
+                        else -> "${item.activeRatePercent}%"
+                    }
+                    Text(
+                        text = badgeText,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        color = if (item.isCurrentlyActive) PrimaryBlue else SlateTextSecondary
                     )
                 }
             }

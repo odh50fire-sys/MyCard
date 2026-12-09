@@ -27,6 +27,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val repository = (application as CoupleCardApp).repository
 
     val deviceOwner = repository.deviceOwner
+    val collectOnlyDeviceOwnerCards = repository.collectOnlyDeviceOwnerCards
     val isFirstSetupCompleted = repository.isFirstSetupCompleted
     val cards = repository.cards
     val transactions = repository.transactions
@@ -124,8 +125,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             deviceOwner = deviceOwner.value,
             cards = cards.value,
             customPatterns = customPatterns.value,
-            forcedCardId = forcedCardId
+            forcedCardId = forcedCardId,
+            onlyDeviceOwnerBuiltIn = collectOnlyDeviceOwnerCards.value
         )
+    }
+
+    fun clearAllTransactions() {
+        repository.clearAllTransactions { count ->
+            _toastMessage.value = "수집된 이용내역 ${count}건을 모두 삭제했습니다. 이제 다시 메시지 수집을 실행하세요."
+        }
+    }
+
+    fun clearMonthTransactions(yearMonth: String) {
+        repository.clearMonthTransactions(yearMonth) { count ->
+            _toastMessage.value = "${yearMonth} 이용내역 ${count}건을 삭제했습니다."
+        }
     }
 
     /**

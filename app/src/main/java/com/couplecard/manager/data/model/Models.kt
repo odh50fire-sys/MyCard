@@ -74,6 +74,7 @@ data class CardProfile(
     val sharedMonthlyCapTiers: Map<Int, Long> = emptyMap(), // 통합 할인한도형 카드용 (예: 1->5000, 2->10000, 3->15000)
     val performanceAdjustments: Map<String, Long> = emptyMap(), // "YYYY-MM" -> 보정 금액(+/-)
     val autoExcludeKeywords: List<String> = listOf("국세", "지방세", "과태료", "상품권", "기프트카드", "선불충전", "연회비"),
+    val cardNumberDigits: String = "", // 카드번호 식별 4자리 (예: "0331", "8054")
     val smsMatchKeywords: List<String> = emptyList(),
     val benefits: List<BenefitRule> = emptyList(),
     val memo: String = ""

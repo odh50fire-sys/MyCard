@@ -237,4 +237,19 @@ class FirebaseSyncManager(
                 .await()
         }
     }
+
+    suspend fun deleteTransactionsByIds(txIds: List<String>) {
+        val db = firestore ?: return
+        if (activeRoomCode.isBlank() || txIds.isEmpty()) return
+        val col = db.collection("couple_rooms").document(activeRoomCode).collection("transactions")
+        txIds.chunked(400).forEach { chunk ->
+            runCatching {
+                val batch = db.batch()
+                for (id in chunk) {
+                    batch.delete(col.document(id))
+                }
+                batch.commit().await()
+            }
+        }
+    }
 }

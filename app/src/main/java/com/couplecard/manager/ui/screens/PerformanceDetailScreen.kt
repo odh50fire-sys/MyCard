@@ -64,7 +64,7 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
             )
         }
 
-        // ==================== 리스트 1: 실적 채울 계획인 카드 ====================
+        // ==================== 실적필요: 실적 채울 계획인 카드 ====================
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -73,13 +73,13 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
             ) {
                 Column {
                     Text(
-                        text = "🎯 리스트 1 · 실적 채울 계획인 카드 (${list1TargetCards.size}장)",
+                        text = "🎯 실적필요 · 실적 채울 계획인 카드 (${list1TargetCards.size}장)",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp,
                         color = SlateTextPrimary
                     )
                     Text(
-                        text = "${selectedYm.year}년 ${selectedYm.monthValue}월 기준 · ▲▼ 버튼으로 순서 변경 및 리스트2 이동 가능",
+                        text = "${selectedYm.year}년 ${selectedYm.monthValue}월 기준 · ▲▼ 버튼으로 순서 변경 및 실적제외 이동 가능",
                         fontSize = 11.sp,
                         color = SlateTextSecondary
                     )
@@ -94,7 +94,7 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
-                        text = "실적을 채울 카드로 지정된 카드가 없습니다. 아래 리스트 2에서 카드를 올려주세요.",
+                        text = "실적필요로 지정된 카드가 없습니다. 아래 [실적제외]에서 카드를 올려주세요.",
                         fontSize = 12.sp,
                         color = SlateTextSecondary,
                         modifier = Modifier.padding(16.dp)
@@ -167,7 +167,7 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(28.dp)
                                 ) {
-                                    Text("리스트2로 ↓", fontSize = 11.sp)
+                                    Text("실적제외로 ↓", fontSize = 11.sp)
                                 }
                             }
                         }
@@ -251,11 +251,11 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
             }
         }
 
-        // ==================== 리스트 2: 실적 채우지 않을 계획인 카드 ====================
+        // ==================== 실적제외: 실적 채우지 않을 계획인 카드 ====================
         item {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "💤 리스트 2 · 실적 채우지 않을 계획인 카드 (${list2NonTargetCards.size}장)",
+                text = "💤 실적제외 · 실적 채우지 않을 계획인 카드 (${list2NonTargetCards.size}장)",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 15.sp,
                 color = SlateTextPrimary
@@ -274,7 +274,7 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
-                        text = "현재 모든 카드가 리스트 1에 있습니다. 실적을 챙기지 않을 카드는 [리스트2로 ↓] 버튼을 눌러 내려두세요.",
+                        text = "현재 모든 카드가 [실적필요]에 있습니다. 실적을 챙기지 않을 카드는 [실적제외로 ↓] 버튼을 눌러 내려두세요.",
                         fontSize = 12.sp,
                         color = SlateTextSecondary,
                         modifier = Modifier.padding(16.dp)
@@ -340,7 +340,7 @@ fun PerformanceDetailScreen(viewModel: MainViewModel) {
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
-                                Text("리스트1로 ↑", fontSize = 11.sp)
+                                Text("실적필요로 ↑", fontSize = 11.sp)
                             }
                         }
                     }

@@ -99,6 +99,8 @@ fun HomeScreen(
     var dialogInitialText by remember { mutableStateOf("") }
     var dialogInitialSource by remember { mutableStateOf("PASTE") }
     var editingTx by remember { mutableStateOf<CardTransaction?>(null) }
+    var showTransactionDetails by remember { mutableStateOf(false) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
     val notifEnabled = remember(isScanning, transactions.size) {
         viewModel.isNotificationListenerEnabled(context)
     }
@@ -118,7 +120,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 0. 첫 실행 빠른 소유자 및 전월 실적 체크 안내 배너
@@ -236,11 +238,32 @@ fun HomeScreen(
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = lastScanSummary,
-                            fontSize = 11.sp,
-                            color = SlateTextSecondary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = lastScanSummary,
+                                fontSize = 11.sp,
+                                color = SlateTextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (transactions.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { showClearAllConfirm = true },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(26.dp)
+                                ) {
+                                    Text(
+                                        text = "🗑️ 이용내역 일괄 삭제",
+                                        fontSize = 11.sp,
+                                        color = RoseRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -366,12 +389,12 @@ fun HomeScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "🎯 실적 관리 카드 현황 (${targetCardsList1.size}장)",
+                                    text = "🎯 실적필요 카드 현황 (${targetCardsList1.size}장)",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
                                 Text(
-                                    text = "실적 채울 카드를 선택·정렬하려면 [관리]를 누르세요",
+                                    text = "실적필요/실적제외 분류 및 정렬은 [관리]를 누르세요",
                                     fontSize = 11.sp,
                                     color = SlateTextSecondary
                                 )
@@ -458,111 +481,141 @@ fun HomeScreen(
                 }
             }
 
-            // 5. 해당 월 상세 결제 내역 리스트 (실적 제외 스위치 & 수정 지원)
+            // 5. 해당 월 상세 결제 내역 토글 버튼 (기본값 숨김 -> 버튼 클릭 시 표시)
             item {
-                Row(
+                OutlinedButton(
+                    onClick = { showTransactionDetails = !showTransactionDetails },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text(
-                        text = "🧾 ${selectedYm.monthValue}월 결제 내역 (${monthTxList.size}건)",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                    Icon(
+                        imageVector = if (showTransactionDetails) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "내역 탭하여 수정 / 실적제외 전환",
-                        fontSize = 11.sp,
-                        color = SlateTextSecondary
+                        text = if (showTransactionDetails) {
+                            "🧾 ${selectedYm.monthValue}월 결제내역 상세 접기 (${monthTxList.size}건)"
+                        } else {
+                            "🧾 ${selectedYm.monthValue}월 결제내역 상세 보기 (${monthTxList.size}건)"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
                     )
                 }
             }
 
-            if (monthTxList.isEmpty()) {
+            if (showTransactionDetails) {
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CardWhite),
-                        shape = RoundedCornerShape(16.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("아직 등록된 결제 내역이 없습니다.", fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "상단 [메시지 수집 및 분석] 버튼을 누르거나 우측 하단 [+ 내역/복붙] 버튼으로 문자를 붙여넣어 보세요.",
-                                fontSize = 12.sp,
-                                color = SlateTextSecondary
-                            )
+                        Text(
+                            text = "내역을 탭하면 수정 또는 실적제외 전환 가능",
+                            fontSize = 11.sp,
+                            color = SlateTextSecondary
+                        )
+                        if (transactions.isNotEmpty()) {
+                            TextButton(
+                                onClick = { showClearAllConfirm = true },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(26.dp)
+                            ) {
+                                Text("전체 일괄 삭제", fontSize = 11.sp, color = RoseRed, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
-            } else {
-                items(monthTxList, key = { it.id }) { tx ->
-                    val card = cards.find { it.id == tx.cardId }
-                    val timeLabel = remember(tx.timestamp) {
-                        Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault())
-                            .format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
+
+                if (monthTxList.isEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardWhite),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("아직 등록된 결제 내역이 없습니다.", fontWeight = FontWeight.SemiBold)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "상단 [메시지 수집 및 분석] 버튼을 눌러 결제 문자를 수집해 보세요.",
+                                    fontSize = 12.sp,
+                                    color = SlateTextSecondary
+                                )
+                            }
+                        }
                     }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { editingTx = tx },
-                        colors = CardDefaults.cardColors(containerColor = CardWhite),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
+                } else {
+                    items(monthTxList, key = { it.id }) { tx ->
+                        val card = cards.find { it.id == tx.cardId }
+                        val timeLabel = remember(tx.timestamp) {
+                            Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault())
+                                .format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
+                        }
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .clickable { editingTx = tx },
+                            colors = CardDefaults.cardColors(containerColor = CardWhite),
+                            shape = RoundedCornerShape(14.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${tx.category.emoji} ${tx.merchant}",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (tx.isCancelled) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            StatusPill("승인취소", RoseLight, RoseRed)
+                                        }
+                                        if (tx.excludeFromPerformance) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            StatusPill("실적제외", AmberLight, AmberWarn)
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = "${tx.category.emoji} ${tx.merchant}",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
+                                        text = "$timeLabel · ${card?.name ?: "미지정 카드"} (${tx.owner.displayName})",
+                                        fontSize = 11.sp,
+                                        color = SlateTextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (tx.isCancelled) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        StatusPill("승인취소", RoseLight, RoseRed)
-                                    }
-                                    if (tx.excludeFromPerformance) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        StatusPill("실적제외", AmberLight, AmberWarn)
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = "$timeLabel · ${card?.name ?: "미지정 카드"} (${tx.owner.displayName})",
-                                    fontSize = 11.sp,
-                                    color = SlateTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
 
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = (if (tx.isCancelled) "-" else "") + formatWon(tx.amount),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp,
-                                    color = if (tx.isCancelled) RoseRed else SlateTextPrimary
-                                )
-                                if (tx.estimatedBenefitAmount > 0L && !tx.isCancelled) {
+                                Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "혜택 +${formatWon(tx.estimatedBenefitAmount)}",
-                                        fontSize = 11.sp,
-                                        color = EmeraldGreen,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = (if (tx.isCancelled) "-" else "") + formatWon(tx.amount),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp,
+                                        color = if (tx.isCancelled) RoseRed else SlateTextPrimary
                                     )
+                                    if (tx.estimatedBenefitAmount > 0L && !tx.isCancelled) {
+                                        Text(
+                                            text = "혜택 +${formatWon(tx.estimatedBenefitAmount)}",
+                                            fontSize = 11.sp,
+                                            color = EmeraldGreen,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -570,24 +623,32 @@ fun HomeScreen(
                 }
             }
         }
+    }
 
-        // 우측 하단 수동 추가 & 문자 복사/붙여넣기 통합 FAB
-        ExtendedFloatingActionButton(
-            onClick = {
-                dialogInitialText = viewModel.readClipboardText(context)
-                dialogInitialSource = "PASTE"
-                showAddOrPasteDialog = true
+    if (showClearAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            title = { Text("수집된 이용내역 일괄 삭제", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "현재 저장된 모든 카드 이용내역(${transactions.size}건)을 삭제하시겠습니까?\n삭제 후에는 카드 번호·패턴 설정을 확인하고 [메시지 수집 및 분석]을 다시 실행할 수 있습니다."
+                )
             },
-            containerColor = PrimaryBlue,
-            contentColor = Color.White,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("내역 · 문자복붙", fontWeight = FontWeight.Bold)
-        }
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseRed),
+                    onClick = {
+                        viewModel.clearAllTransactions()
+                        showClearAllConfirm = false
+                    }
+                ) {
+                    Text("전체 삭제")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllConfirm = false }) { Text("취소") }
+            }
+        )
     }
 
     if (showAddOrPasteDialog) {

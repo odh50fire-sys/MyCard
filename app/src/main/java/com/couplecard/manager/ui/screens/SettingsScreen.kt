@@ -41,7 +41,9 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val deviceOwner by viewModel.deviceOwner.collectAsState()
+    val collectOnlyOwner by viewModel.collectOnlyDeviceOwnerCards.collectAsState()
     val cards by viewModel.cards.collectAsState()
+    val transactions by viewModel.transactions.collectAsState()
     val customPatterns by viewModel.customPatterns.collectAsState()
     val firebaseConfig by viewModel.firebaseConfig.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
@@ -51,6 +53,7 @@ fun SettingsScreen(
     var deletingCardTarget by remember { mutableStateOf<CardProfile?>(null) }
     var showPatternRegisterDialog by remember { mutableStateOf(false) }
     var showFirebaseSetupDialog by remember { mutableStateOf(false) }
+    var showClearAllTxConfirm by remember { mutableStateOf(false) }
 
     val performanceCards = remember(cards) {
         cards.filter { it.tier1Target > 0L }.sortedBy { it.sortOrder }
@@ -124,6 +127,50 @@ fun SettingsScreen(
                         fontSize = 11.sp,
                         color = AmberWarn
                     )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = Color(0xFFF1F5F9))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "내 기기(${deviceOwner.displayName}) 소유 카드만 자동 수집",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "켜두면 내 폰에서 배우자 명의 카드가 기본 규칙으로 잘못 수집되지 않습니다. (직접 패턴 등록한 카드는 예외)",
+                                fontSize = 11.sp,
+                                color = SlateTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = collectOnlyOwner,
+                            onCheckedChange = {
+                                viewModel.repository.setCollectOnlyDeviceOwnerCards(it)
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = { showClearAllTxConfirm = true },
+                        enabled = transactions.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = RoseRed, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "수집된 이용내역 일괄 삭제 (${transactions.size}건)",
+                            color = if (transactions.isNotEmpty()) RoseRed else SlateTextSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
@@ -382,8 +429,9 @@ fun SettingsScreen(
                         Column {
                             Text(card.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             val perfDesc = if (card.tier1Target <= 0L) "무실적" else "실적 ${formatManWon(card.tier1Target)}"
+                            val digitTag = if (card.cardNumberDigits.isNotBlank()) " · 끝/식별(${card.cardNumberDigits})" else ""
                             Text(
-                                text = "${card.owner.displayName} · ${card.issuer} · ${card.cardType.label} · $perfDesc · 혜택 ${card.benefits.size}개",
+                                text = "${card.owner.displayName} · ${card.issuer}$digitTag · ${card.cardType.label} · $perfDesc",
                                 fontSize = 11.sp,
                                 color = SlateTextSecondary
                             )
@@ -470,6 +518,32 @@ fun SettingsScreen(
             onDismiss = { showFirebaseSetupDialog = false }
         )
     }
+
+    if (showClearAllTxConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearAllTxConfirm = false },
+            title = { Text("수집된 이용내역 전체 일괄 삭제", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "현재 저장된 모든 이용내역(${transactions.size}건)을 삭제하시겠습니까?\n삭제 후 메인 화면에서 [메시지 수집 및 분석]을 누르면 수정된 카드번호 4자리/패턴 규칙으로 다시 깨끗하게 수집됩니다."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseRed),
+                    onClick = {
+                        viewModel.clearAllTransactions()
+                        showClearAllTxConfirm = false
+                    }
+                ) {
+                    Text("전체 삭제")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllTxConfirm = false }) { Text("취소") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -486,6 +560,7 @@ private fun PatternPasteRegisterDialog(
     var selectedCard by remember { mutableStateOf(sorted.first()) }
     var sampleMsg by remember { mutableStateOf("") }
     var keywordsInput by remember { mutableStateOf("") }
+    var userEditedKeywords by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -495,7 +570,16 @@ private fun PatternPasteRegisterDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                CardDropdownSelector(cards = sorted, selected = selectedCard, onSelect = { selectedCard = it })
+                CardDropdownSelector(
+                    cards = sorted,
+                    selected = selectedCard,
+                    onSelect = {
+                        selectedCard = it
+                        if (!userEditedKeywords && sampleMsg.isNotBlank()) {
+                            keywordsInput = CardMessageParser.suggestKeywordsFromSample(sampleMsg, it).joinToString(", ")
+                        }
+                    }
+                )
                 OutlinedButton(
                     onClick = {
                         runCatching {
@@ -511,7 +595,14 @@ private fun PatternPasteRegisterDialog(
                 }
                 OutlinedTextField(
                     value = sampleMsg,
-                    onValueChange = { sampleMsg = it },
+                    onValueChange = {
+                        sampleMsg = it
+                        if (!userEditedKeywords) {
+                            keywordsInput = if (it.isBlank()) "" else {
+                                CardMessageParser.suggestKeywordsFromSample(it, selectedCard).joinToString(", ")
+                            }
+                        }
+                    },
                     label = { Text("카드사에서 받은 실제 문자/알림 붙여넣기") },
                     minLines = 3,
                     maxLines = 5,
@@ -519,11 +610,19 @@ private fun PatternPasteRegisterDialog(
                 )
                 OutlinedTextField(
                     value = keywordsInput,
-                    onValueChange = { keywordsInput = it },
-                    label = { Text("필수 포함 키워드 (쉼표 구분, 비워두면 자동 추출)") },
-                    placeholder = { Text("예: 우리카드, 1*3*") },
+                    onValueChange = {
+                        keywordsInput = it
+                        userEditedKeywords = it.isNotBlank()
+                    },
+                    label = { Text("필수 포함 키워드 (자동 추출됨 · 쉼표 구분)") },
+                    placeholder = { Text("예: 삼성0331 또는 KB국민카드, 8054") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "💡 카드번호 4자리(예: 0331, 8054)가 포함되면 같은 카드사의 다른 번호(예: 7202, 0477)와 엄격히 구분됩니다.",
+                    fontSize = 11.sp,
+                    color = PrimaryBlue
                 )
             }
         },
@@ -673,6 +772,7 @@ private fun CardEditorDialog(
     var cardType by remember { mutableStateOf(initial.cardType) }
     var tier1ManWon by remember { mutableStateOf((initial.tier1Target / 10_000L).toString()) }
     var tier2ManWon by remember { mutableStateOf((initial.tier2Target / 10_000L).toString()) }
+    var cardDigits by remember { mutableStateOf(initial.cardNumberDigits) }
     var smsKeywords by remember { mutableStateOf(initial.smsMatchKeywords.joinToString(", ")) }
     var benefits by remember { mutableStateOf(initial.benefits) }
 
@@ -755,10 +855,20 @@ private fun CardEditorDialog(
                 }
 
                 OutlinedTextField(
+                    value = cardDigits,
+                    onValueChange = { cardDigits = it.filter { c -> c.isDigit() }.take(4) },
+                    label = { Text("카드번호 식별 4자리 (같은 카드사 구분용, 예: 0331, 8054)") },
+                    placeholder = { Text("비워두면 일반 카드사명 매칭 (다른 4자리 등록 시 엄격 구분)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
                     value = smsKeywords,
                     onValueChange = { smsKeywords = it },
                     label = { Text("문자 매칭 키워드 (쉼표 구분)") },
-                    placeholder = { Text("예: 신한카드, 12*4") },
+                    placeholder = { Text("예: 삼성0331, 삼성카드") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -879,6 +989,7 @@ private fun CardEditorDialog(
                             cardType = cardType,
                             tier1Target = t1,
                             tier2Target = t2,
+                            cardNumberDigits = cardDigits.trim(),
                             smsMatchKeywords = kwList,
                             benefits = finalBenefits
                         )

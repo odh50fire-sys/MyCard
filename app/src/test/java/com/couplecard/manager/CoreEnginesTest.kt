@@ -188,4 +188,64 @@ class CoreEnginesTest {
         assertEquals(40_000L, p1?.amount)
         assertEquals(65_000L, p2?.amount)
     }
+
+    @Test
+    fun strictFourDigitCardIdentificationSeparatesSameIssuerCards() {
+        val samsung0331Msg = "[Web발신]\n삼성0331승인 오*호\n15,000원 일시불\n12/09 14:20 스타벅스"
+        val samsung7202Msg = "[Web발신]\n삼성7202승인 오*호\n28,000원 일시불\n12/09 15:10 이마트"
+        val kb8054Msg = "[Web발신]\n[KB국민카드]\nKB국민카드8054\n오동호님 12/09 16:00\nGS칼텍스 50,000원 일시불"
+        val kb0477Msg = "[Web발신]\n[KB국민카드]\nKB국민카드0477\n오동호님 12/09 16:10\n쿠팡 33,000원 일시불"
+
+        val samsungCard = cards.first { it.id == "dongho_samsung_shinsegae_sfc" }
+        val kbCard = cards.first { it.id == "dongho_kb_tantan_auto" }
+
+        val samsungPattern = CardMessageParser.buildCustomPatternFromSample(
+            sampleMessage = samsung0331Msg,
+            card = samsungCard,
+            customKeywordInput = ""
+        )
+        val kbPattern = CardMessageParser.buildCustomPatternFromSample(
+            sampleMessage = kb8054Msg,
+            card = kbCard,
+            customKeywordInput = ""
+        )
+
+        val patterns = listOf(samsungPattern, kbPattern)
+
+        // 0331 & 8054만 매칭되고 7202 & 0477은 반드시 무시되어야 함
+        val okSamsung = CardMessageParser.parsePaymentMessage(samsung0331Msg, deviceOwner = CardOwner.DONGHO, cards = cards, customPatterns = patterns)
+        val blockedSamsung = CardMessageParser.parsePaymentMessage(samsung7202Msg, deviceOwner = CardOwner.DONGHO, cards = cards, customPatterns = patterns)
+        val okKb = CardMessageParser.parsePaymentMessage(kb8054Msg, deviceOwner = CardOwner.DONGHO, cards = cards, customPatterns = patterns)
+        val blockedKb = CardMessageParser.parsePaymentMessage(kb0477Msg, deviceOwner = CardOwner.DONGHO, cards = cards, customPatterns = patterns)
+
+        assertEquals(samsungCard.id, okSamsung?.card?.id)
+        assertNull(blockedSamsung)
+        assertEquals(kbCard.id, okKb?.card?.id)
+        assertNull(blockedKb)
+    }
+
+    @Test
+    fun ownerIsolationBlocksSpouseCardsOnBuiltInFallback() {
+        val hyundaiMsg = "[현대카드]\n이희정님 승인\n120,000원 일시불\n코스트코 대구점"
+        val blocked = CardMessageParser.parsePaymentMessage(
+            rawText = hyundaiMsg,
+            deviceOwner = CardOwner.DONGHO,
+            cards = cards,
+            customPatterns = emptyList(),
+            onlyDeviceOwnerBuiltIn = true
+        )
+        assertNull(blocked)
+    }
+
+    @Test
+    fun benefitDetailsSortByHighestDiscountDescending() {
+        val sections = BenefitAndRecommendationEngine.buildBenefitDetailSections(
+            cards = cards,
+            currentMonthTxs = emptyList(),
+            tierResolver = { 1 },
+            ownerFilter = OwnerFilter.ALL
+        )
+        val savings = sections.noPerformanceNeeded.map { it.estimatedSavingForSample }
+        assertEquals(savings.sortedDescending(), savings)
+    }
 }

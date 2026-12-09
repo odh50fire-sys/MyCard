@@ -33,6 +33,14 @@ class CardRepository(private val context: Context) {
     private val _deviceOwner = MutableStateFlow(loadDeviceOwner())
     val deviceOwner: StateFlow<CardOwner> = _deviceOwner.asStateFlow()
 
+    private val _collectOnlyDeviceOwnerCards = MutableStateFlow(
+        prefs.getBoolean("collect_only_device_owner", true)
+    )
+    val collectOnlyDeviceOwnerCards: StateFlow<Boolean> = _collectOnlyDeviceOwnerCards.asStateFlow()
+
+    @Volatile
+    private var suppressRemoteTxMergeUntil: Long = 0L
+
     private val _isFirstSetupCompleted = MutableStateFlow(prefs.getBoolean("first_setup_done", false))
     val isFirstSetupCompleted: StateFlow<Boolean> = _isFirstSetupCompleted.asStateFlow()
 
@@ -72,6 +80,11 @@ class CardRepository(private val context: Context) {
     fun setDeviceOwner(owner: CardOwner) {
         prefs.edit().putString("device_owner", owner.name).apply()
         _deviceOwner.value = owner
+    }
+
+    fun setCollectOnlyDeviceOwnerCards(onlyOwner: Boolean) {
+        prefs.edit().putBoolean("collect_only_device_owner", onlyOwner).apply()
+        _collectOnlyDeviceOwnerCards.value = onlyOwner
     }
 
     fun completeFirstSetup() {
@@ -165,6 +178,9 @@ class CardRepository(private val context: Context) {
             onTransactionsChanged = { remoteTxs ->
                 repoScope.launch {
                     mutex.withLock {
+                        if (System.currentTimeMillis() < suppressRemoteTxMergeUntil) {
+                            return@withLock
+                        }
                         if (remoteTxs.isNotEmpty() || _transactions.value.isEmpty()) {
                             val mergedMap = LinkedHashMap<String, CardTransaction>()
                             _transactions.value.forEach { mergedMap[it.id] = it }
@@ -231,7 +247,8 @@ class CardRepository(private val context: Context) {
             deviceOwner = _deviceOwner.value,
             cards = _cards.value,
             customPatterns = _customPatterns.value,
-            forcedCardId = forcedCardId
+            forcedCardId = forcedCardId,
+            onlyDeviceOwnerBuiltIn = _collectOnlyDeviceOwnerCards.value
         ) ?: return@withLock null
 
         val txYm = YearMonth.from(Instant.ofEpochMilli(parsed.timestamp).atZone(ZoneId.systemDefault()))
@@ -263,7 +280,8 @@ class CardRepository(private val context: Context) {
                 receivedAtMillis = dateMillis,
                 deviceOwner = _deviceOwner.value,
                 cards = _cards.value,
-                customPatterns = _customPatterns.value
+                customPatterns = _customPatterns.value,
+                onlyDeviceOwnerBuiltIn = _collectOnlyDeviceOwnerCards.value
             ) ?: continue
 
             val txYm = YearMonth.from(Instant.ofEpochMilli(parsed.timestamp).atZone(ZoneId.systemDefault()))
@@ -324,6 +342,39 @@ class CardRepository(private val context: Context) {
                 persistLocalNow()
             }
             firebaseManager.deleteTransaction(txId)
+        }
+    }
+
+    fun clearAllTransactions(onDone: (Int) -> Unit = {}) {
+        repoScope.launch {
+            var deletedIds: List<String> = emptyList()
+            mutex.withLock {
+                suppressRemoteTxMergeUntil = System.currentTimeMillis() + 5_000L
+                deletedIds = _transactions.value.map { it.id }
+                _transactions.value = emptyList()
+                _lastScanSummary.value = "이용내역 전체 삭제됨 · 다시 메시지 수집을 실행하세요"
+                persistLocalNow()
+            }
+            if (deletedIds.isNotEmpty()) {
+                firebaseManager.deleteTransactionsByIds(deletedIds)
+            }
+            onDone(deletedIds.size)
+        }
+    }
+
+    fun clearMonthTransactions(yearMonth: String, onDone: (Int) -> Unit = {}) {
+        repoScope.launch {
+            var deletedIds: List<String> = emptyList()
+            mutex.withLock {
+                suppressRemoteTxMergeUntil = System.currentTimeMillis() + 5_000L
+                deletedIds = _transactions.value.filter { it.yearMonth == yearMonth }.map { it.id }
+                _transactions.value = _transactions.value.filterNot { it.yearMonth == yearMonth }
+                persistLocalNow()
+            }
+            if (deletedIds.isNotEmpty()) {
+                firebaseManager.deleteTransactionsByIds(deletedIds)
+            }
+            onDone(deletedIds.size)
         }
     }
 
@@ -433,6 +484,17 @@ class CardRepository(private val context: Context) {
         repoScope.launch {
             mutex.withLock {
                 _customPatterns.value = listOf(pattern) + _customPatterns.value
+                // 샘플/키워드에 4자리 카드번호(예: 0331, 8054)가 있으면 해당 카드의 식별번호도 자동 보강
+                val extractedDigit = CardMessageParser.extractCardDigitTokens(
+                    "${pattern.mustContainKeywords.joinToString(" ")} ${pattern.sampleMessage}"
+                ).firstOrNull()
+                if (!extractedDigit.isNullOrBlank()) {
+                    _cards.value = _cards.value.map { card ->
+                        if (card.id == pattern.cardId && card.cardNumberDigits.isBlank()) {
+                            card.copy(cardNumberDigits = extractedDigit)
+                        } else card
+                    }
+                }
                 persistLocalNow()
             }
             firebaseManager.pushMetaState(_cards.value, _customPatterns.value, _taxSettings.value)
