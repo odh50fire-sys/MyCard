@@ -1,11 +1,15 @@
 package com.couplecard.manager
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -19,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.couplecard.manager.ui.MainViewModel
 import com.couplecard.manager.ui.screens.*
@@ -93,6 +98,41 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
         }
     }
 
+    var runScanAfterGrant by remember { mutableStateOf(false) }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val readGranted = result[Manifest.permission.READ_SMS] == true
+        if (readGranted) {
+            if (runScanAfterGrant) {
+                runScanAfterGrant = false
+                viewModel.scanDeviceSmsInbox(context)
+            } else {
+                viewModel.showToast("문자(SMS) 권한이 허용되었습니다.")
+            }
+        } else {
+            runScanAfterGrant = false
+            viewModel.showToast("문자 권한이 거부되었습니다. [앱 정보 > 우측 상단 ⋮ > 제한된 설정 허용] 후 다시 시도해 주세요.")
+        }
+    }
+
+    fun triggerSmsScanWithPermission() {
+        val hasRead = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasRead) {
+            viewModel.scanDeviceSmsInbox(context)
+        } else {
+            runScanAfterGrant = true
+            smsPermissionLauncher.launch(
+                arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+            )
+        }
+    }
+
     val bottomTabs = remember {
         listOf(
             AppScreen.HOME,
@@ -153,6 +193,7 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
             when (currentScreen) {
                 AppScreen.HOME -> HomeScreen(
                     viewModel = viewModel,
+                    onRequestSmsScan = { triggerSmsScanWithPermission() },
                     onNavigateToPerformance = { currentScreen = AppScreen.PERFORMANCE },
                     onNavigateToSettings = { currentScreen = AppScreen.SETTINGS }
                 )
@@ -160,7 +201,15 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
                 AppScreen.BENEFITS -> BenefitsHubScreen(viewModel = viewModel)
                 AppScreen.TAX -> TaxDeductionScreen(viewModel = viewModel)
                 AppScreen.RECOMMEND -> CardRecommendationScreen(viewModel = viewModel)
-                AppScreen.SETTINGS -> SettingsScreen(viewModel = viewModel)
+                AppScreen.SETTINGS -> SettingsScreen(
+                    viewModel = viewModel,
+                    onRequestSmsPermission = {
+                        runScanAfterGrant = false
+                        smsPermissionLauncher.launch(
+                            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+                        )
+                    }
+                )
             }
         }
     }

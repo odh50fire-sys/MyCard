@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 카드 승인 문자(SMS) 스캔 및 실시간 수신 권한 (adb install 설치용) -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+
     <application
         android:name=".CoupleCardApp"
         android:allowBackup="true"
@@ -25,13 +29,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 다른 앱(메시지, 카톡 등)에서 텍스트 [공유 -> 부부 카드매니저] 수신 -->
+            <!-- 다른 앱(메시지, 카톡 등)에서 텍스트 [공유 -> 부부 카드매니저] 수신도 함께 지원 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- 실시간 카드 SMS 수신 리시버 -->
+        <receiver
+            android:name=".service.CardSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 카드사 앱 푸시 / 토스 / 대구로페이 / 카카오·네이버페이 알림 실시간 수집 서비스 -->
+        <service
+            android:name=".service.CardNotificationListenerService"
+            android:label="@string/notification_listener_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
     </application>
 

@@ -3,6 +3,7 @@ package com.couplecard.manager.ui
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.couplecard.manager.CoupleCardApp
@@ -11,6 +12,7 @@ import com.couplecard.manager.data.remote.KakaoPlaceHelper
 import com.couplecard.manager.data.remote.ResolvedPlaceInfo
 import com.couplecard.manager.domain.parser.CardMessageParser
 import com.couplecard.manager.domain.parser.ParsedMessageResult
+import com.couplecard.manager.service.SmsInboxScanner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +42,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _ownerFilter = MutableStateFlow(OwnerFilter.ALL)
     val ownerFilter: StateFlow<OwnerFilter> = _ownerFilter.asStateFlow()
 
+    private val _isScanningSms = MutableStateFlow(false)
+    val isScanningSms: StateFlow<Boolean> = _isScanningSms.asStateFlow()
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
@@ -67,6 +72,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetToCurrentMonth() {
         _selectedYearMonth.value = YearMonth.now()
+    }
+
+    fun isNotificationListenerEnabled(context: Context): Boolean {
+        return NotificationManagerCompat.getEnabledListenerPackages(context)
+            .contains(context.packageName)
+    }
+
+    fun scanDeviceSmsInbox(context: Context) {
+        if (_isScanningSms.value) return
+        viewModelScope.launch {
+            _isScanningSms.value = true
+            try {
+                val addedCount = SmsInboxScanner.scanAndImportToRepository(context, repository, lookbackDays = 370)
+                _toastMessage.value = if (addedCount > 0) {
+                    "문자 분석 완료! 신규 결제 내역 ${addedCount}건을 반영했습니다."
+                } else {
+                    "스캔 완료 (새로 추가된 결제 문자가 없습니다)"
+                }
+            } catch (e: Exception) {
+                _toastMessage.value = "문자 스캔 중 오류 발생: ${e.localizedMessage ?: "권한을 확인해 주세요"}"
+            } finally {
+                _isScanningSms.value = false
+            }
+        }
     }
 
     fun receiveSharedText(text: String) {
