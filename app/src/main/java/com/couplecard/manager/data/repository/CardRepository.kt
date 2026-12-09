@@ -117,7 +117,7 @@ class CardRepository(private val context: Context) {
     /**
      * APK 버전 업그레이드 시 구버전 JSON에 없는 신규 필드를 Gson이 null로 채우는 문제를 방지하는 안전 마이그레이션
      */
-    @Suppress("USELESS_ELVIS", "UNCHECKED_CAST")
+    @Suppress("USELESS_ELVIS", "USELESS_CAST", "UNCHECKED_CAST")
     private fun sanitizeBundle(raw: CoupleSharedBundle): CoupleSharedBundle {
         val safeCards = ((raw.cards as List<CardProfile>?) ?: emptyList()).map { sanitizeCard(it) }
         val safeTxs = ((raw.transactions as List<CardTransaction>?) ?: emptyList()).map { sanitizeTransaction(it) }
@@ -143,7 +143,7 @@ class CardRepository(private val context: Context) {
         )
     }
 
-    @Suppress("USELESS_ELVIS")
+    @Suppress("USELESS_ELVIS", "USELESS_CAST", "UNCHECKED_CAST")
     private fun sanitizeCard(card: CardProfile): CardProfile {
         val safeBenefits = ((card.benefits as List<BenefitRule>?) ?: emptyList()).map { r ->
             r.copy(
@@ -170,7 +170,7 @@ class CardRepository(private val context: Context) {
         )
     }
 
-    @Suppress("USELESS_ELVIS")
+    @Suppress("USELESS_ELVIS", "USELESS_CAST")
     private fun sanitizeTransaction(tx: CardTransaction): CardTransaction {
         return tx.copy(
             id = (tx.id as String?) ?: java.util.UUID.randomUUID().toString(),

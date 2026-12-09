@@ -650,12 +650,10 @@ fun HomeScreen(
                 }
 
                 // Step 2: 카드를 선택한 경우에만 해당 카드 상세 내역 표시!
-                val selectedCardTxList = remember(monthTxList, selectedDetailCardId) {
-                    when (selectedDetailCardId) {
-                        null -> emptyList()
-                        "__ALL__" -> monthTxList
-                        else -> monthTxList.filter { it.cardId == selectedDetailCardId }
-                    }
+                val selectedCardTxList = when (selectedDetailCardId) {
+                    null -> emptyList()
+                    "__ALL__" -> monthTxList
+                    else -> monthTxList.filter { it.cardId == selectedDetailCardId }
                 }
 
                 if (selectedDetailCardId != null) {
