@@ -1,14 +1,12 @@
 package com.couplecard.manager
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -21,7 +19,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.couplecard.manager.ui.MainViewModel
 import com.couplecard.manager.ui.screens.*
@@ -39,12 +36,37 @@ enum class AppScreen(val title: String, val navLabel: String, val icon: ImageVec
 }
 
 class MainActivity : ComponentActivity() {
+
+    private val sharedViewModel: MainViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingShareIntent(intent)
         setContent {
             CoupleCardTheme {
-                CoupleCardMainApp()
+                CoupleCardMainApp(viewModel = sharedViewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+            val combined = if (subject.isNotBlank() && !sharedText.contains(subject)) {
+                "$subject\n$sharedText"
+            } else {
+                sharedText
+            }
+            if (combined.isNotBlank()) {
+                sharedViewModel.receiveSharedText(combined)
             }
         }
     }
@@ -56,6 +78,7 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
     val context = LocalContext.current
     var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
     val toastMsg by viewModel.toastMessage.collectAsState()
+    val pendingSharedText by viewModel.pendingSharedText.collectAsState()
 
     LaunchedEffect(toastMsg) {
         toastMsg?.let { msg ->
@@ -64,38 +87,9 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
         }
     }
 
-    var runScanAfterGrant by remember { mutableStateOf(false) }
-
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        val readGranted = result[Manifest.permission.READ_SMS] == true
-        if (readGranted) {
-            if (runScanAfterGrant) {
-                runScanAfterGrant = false
-                viewModel.scanDeviceSmsInbox(context)
-            } else {
-                viewModel.showToast("문자(SMS) 권한이 허용되었습니다.")
-            }
-        } else {
-            runScanAfterGrant = false
-            viewModel.showToast("문자 읽기 권한이 거부되었습니다. 앱 정보 > 권한에서 SMS 권한을 허용해 주세요.")
-        }
-    }
-
-    fun triggerSmsScanWithPermission() {
-        val hasRead = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (hasRead) {
-            viewModel.scanDeviceSmsInbox(context)
-        } else {
-            runScanAfterGrant = true
-            smsPermissionLauncher.launch(
-                arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
-            )
+    LaunchedEffect(pendingSharedText) {
+        if (!pendingSharedText.isNullOrBlank()) {
+            currentScreen = AppScreen.HOME
         }
     }
 
@@ -159,7 +153,6 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
             when (currentScreen) {
                 AppScreen.HOME -> HomeScreen(
                     viewModel = viewModel,
-                    onRequestSmsScan = { triggerSmsScanWithPermission() },
                     onNavigateToPerformance = { currentScreen = AppScreen.PERFORMANCE },
                     onNavigateToSettings = { currentScreen = AppScreen.SETTINGS }
                 )
@@ -167,15 +160,7 @@ fun CoupleCardMainApp(viewModel: MainViewModel = viewModel()) {
                 AppScreen.BENEFITS -> BenefitsHubScreen(viewModel = viewModel)
                 AppScreen.TAX -> TaxDeductionScreen(viewModel = viewModel)
                 AppScreen.RECOMMEND -> CardRecommendationScreen(viewModel = viewModel)
-                AppScreen.SETTINGS -> SettingsScreen(
-                    viewModel = viewModel,
-                    onRequestSmsPermission = {
-                        runScanAfterGrant = false
-                        smsPermissionLauncher.launch(
-                            arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
-                        )
-                    }
-                )
+                AppScreen.SETTINGS -> SettingsScreen(viewModel = viewModel)
             }
         }
     }

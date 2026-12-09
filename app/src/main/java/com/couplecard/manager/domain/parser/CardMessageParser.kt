@@ -437,6 +437,41 @@ object CardMessageParser {
     }
 
     /**
+     * 사용자가 여러 개의 결제 문자를 한 번에 복사·붙여넣기 한 경우 개별 메시지 블록으로 분리
+     * - 빈 줄 1개 이상 또는 "---" 구분선, 혹은 두 번째 이후 등장하는 [Web발신] / [카드사] 헤더 기준으로 분리
+     */
+    fun splitIntoCandidateMessages(rawBatch: String): List<String> {
+        val normalized = rawBatch.replace("\r\n", "\n").trim()
+        if (normalized.isEmpty()) return emptyList()
+
+        // 1. 빈 줄이나 --- 구분선이 있으면 우선 블록 분리
+        val blankSeparated = normalized.split(Regex("\\n\\s*\\n+|\\n-{3,}\\n"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        if (blankSeparated.size > 1) return blankSeparated
+
+        // 2. 빈 줄 없이 이어 붙여넣은 경우 [Web발신] 또는 [OO카드] 패턴이 반복되면 분리
+        val lines = normalized.lines()
+        val blocks = mutableListOf<StringBuilder>()
+        val headerRegex = Regex("^\\[(Web발신|국외발신|KB국민|국민카드|삼성카드|현대카드|우리카드|하나카드|토스뱅크|새마을금고|대구로페이|네이버페이|카카오페이|iM뱅크|BC).*\\]")
+
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val isNewHeader = headerRegex.containsMatchIn(trimmed) &&
+                blocks.isNotEmpty() &&
+                blocks.last().toString().contains("원")
+            if (isNewHeader || blocks.isEmpty()) {
+                blocks.add(StringBuilder(trimmed))
+            } else {
+                blocks.last().append("\n").append(trimmed)
+            }
+        }
+        return blocks.map { it.toString().trim() }.filter { it.isNotEmpty() }
+    }
+
+    /**
      * 중복 결제 판별:
      * 1) 동일 원문 메시지 & 1분 이내
      * 2) 삼성페이 + 카드사 문자 동시 수신 대비: 동일 소유자 & 동일 금액 & 동일 취소여부 & 3분 이내

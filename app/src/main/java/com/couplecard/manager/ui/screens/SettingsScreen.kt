@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,8 +35,7 @@ import java.util.UUID
 
 @Composable
 fun SettingsScreen(
-    viewModel: MainViewModel,
-    onRequestSmsPermission: () -> Unit
+    viewModel: MainViewModel
 ) {
     val context = LocalContext.current
     val deviceOwner by viewModel.deviceOwner.collectAsState()
@@ -63,7 +61,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. 내 스마트폰 소유자 & 문자/알림 권한 설정
+        // 1. 내 스마트폰 소유자 & 공유/복붙 안내
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardWhite),
@@ -71,10 +69,10 @@ fun SettingsScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("📱 1. 내 기기 사용자 및 알림 권한", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    Text("📱 1. 내 기기 사용자 선택", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "내 폰에서는 내 명의 카드 문자를, 와이프 폰에서는 와이프 명의 카드 문자를 우선 매칭합니다.",
+                        text = "내 폰에서는 내 명의 카드를, 와이프 폰에서는 와이프 명의 카드를 우선 매칭합니다. (Google Play 프로텍트 차단을 피하기 위해 민감 권한 없이 공유하기·복붙 방식으로 동작합니다.)",
                         fontSize = 12.sp,
                         color = SlateTextSecondary
                     )
@@ -94,29 +92,12 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onRequestSmsPermission,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("문자(SMS) 권한 허용", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("앱푸시 알림 접근 허용", fontSize = 12.sp)
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "💡 빠른 입력 팁: 카드 문자나 카톡 알림에서 텍스트를 길게 눌러 [공유 → 부부 카드매니저]를 누르거나, 복사한 뒤 메인 화면 [복사한 결제문자 바로 분석]을 누르세요.",
+                        fontSize = 11.sp,
+                        color = PrimaryBlue
+                    )
                 }
             }
         }

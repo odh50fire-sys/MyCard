@@ -1,7 +1,6 @@
 package com.couplecard.manager.ui.screens
 
 import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,7 +35,6 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
-    onRequestSmsScan: () -> Unit,
     onNavigateToPerformance: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
@@ -47,9 +45,8 @@ fun HomeScreen(
     val transactions by viewModel.transactions.collectAsState()
     val selectedYm by viewModel.selectedYearMonth.collectAsState()
     val ownerFilter by viewModel.ownerFilter.collectAsState()
-    val isScanning by viewModel.isScanningSms.collectAsState()
-    val lastScanSummary by viewModel.lastScanSummary.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
+    val pendingSharedText by viewModel.pendingSharedText.collectAsState()
 
     val ymStr = remember(selectedYm) { selectedYm.format(DateTimeFormatter.ofPattern("yyyy-MM")) }
     val selectedYear = selectedYm.year
@@ -95,9 +92,18 @@ fun HomeScreen(
     }
 
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
+    var dialogInitialText by remember { mutableStateOf("") }
+    var dialogInitialSource by remember { mutableStateOf("PASTE") }
     var editingTx by remember { mutableStateOf<CardTransaction?>(null) }
-    val notifEnabled = remember(isScanning, transactions.size) {
-        viewModel.isNotificationListenerEnabled(context)
+
+    // 다른 앱(메시지, 카톡 등)에서 [공유 -> 부부 카드매니저]로 텍스트가 전달되면 즉시 다이얼로그 오픈!
+    LaunchedEffect(pendingSharedText) {
+        if (!pendingSharedText.isNullOrBlank()) {
+            dialogInitialText = pendingSharedText.orEmpty()
+            dialogInitialSource = "SHARE"
+            showAddOrPasteDialog = true
+            viewModel.consumeSharedText()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -151,7 +157,7 @@ fun HomeScreen(
                 }
             }
 
-            // 1. 메시지 데이터 수집 및 분석 카드
+            // 1. 메시지 공유하기 · 클립보드 복붙 분석 카드 (Google Play 프로텍트 클린 버전)
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = CardWhite),
@@ -177,52 +183,73 @@ fun HomeScreen(
                                     textColor = if (syncStatus.contains("실시간")) EmeraldGreen else SlateTextSecondary
                                 )
                             }
-                            if (!notifEnabled) {
-                                Text(
-                                    text = "앱푸시 권한 켜기",
-                                    fontSize = 11.sp,
-                                    color = AmberWarn,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clickable {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                        }
-                                    }
-                                )
-                            }
+                            StatusPill("보안 클린판", EmeraldLight, EmeraldGreen)
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Button(
-                            onClick = onRequestSmsScan,
-                            enabled = !isScanning,
+                            onClick = {
+                                val clip = viewModel.readClipboardText(context)
+                                dialogInitialText = clip
+                                dialogInitialSource = "PASTE"
+                                showAddOrPasteDialog = true
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            if (isScanning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("내 폰 결제 문자 분석 중...")
-                            } else {
-                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "${deviceOwner.displayName} 폰 메시지 수집 및 분석",
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Icon(Icons.Default.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${deviceOwner.displayName} 복사한 결제문자 바로 분석",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val smsIntent = Intent(Intent.ACTION_MAIN).apply {
+                                            addCategory(Intent.CATEGORY_APP_MESSAGING)
+                                        }
+                                        context.startActivity(smsIntent)
+                                    }.onFailure {
+                                        viewModel.showToast("기본 메시지 앱을 직접 열어 주세요.")
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("메시지 앱 열기", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    dialogInitialText = ""
+                                    dialogInitialSource = "PASTE"
+                                    showAddOrPasteDialog = true
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("직접 입력 · 일괄복붙", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = lastScanSummary,
+                            text = "💡 팁: 메시지·카톡 결제 알림 텍스트를 길게 눌러 [공유 → 부부 카드매니저]를 선택하면 바로 인식됩니다! (여러 문자를 한 번에 복붙해도 자동 분리됩니다)",
                             fontSize = 11.sp,
                             color = SlateTextSecondary
                         )
@@ -558,7 +585,11 @@ fun HomeScreen(
 
         // 우측 하단 수동 추가 & 문자 복사/붙여넣기 통합 FAB
         ExtendedFloatingActionButton(
-            onClick = { showAddOrPasteDialog = true },
+            onClick = {
+                dialogInitialText = viewModel.readClipboardText(context)
+                dialogInitialSource = "PASTE"
+                showAddOrPasteDialog = true
+            },
             containerColor = PrimaryBlue,
             contentColor = Color.White,
             modifier = Modifier
@@ -576,7 +607,12 @@ fun HomeScreen(
             viewModel = viewModel,
             cards = cards,
             defaultOwner = deviceOwner,
-            onDismiss = { showAddOrPasteDialog = false }
+            initialPasteText = dialogInitialText,
+            initialSource = dialogInitialSource,
+            onDismiss = {
+                showAddOrPasteDialog = false
+                dialogInitialText = ""
+            }
         )
     }
 
@@ -607,18 +643,29 @@ fun AddOrPasteTransactionDialog(
     viewModel: MainViewModel,
     cards: List<CardProfile>,
     defaultOwner: CardOwner,
+    initialPasteText: String = "",
+    initialSource: String = "PASTE",
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var tabIndex by remember { mutableIntStateOf(0) } // 0: 문자/알림 복붙, 1: 직접 수동 입력
-    var pasteText by remember { mutableStateOf("") }
+    var pasteText by remember(initialPasteText) { mutableStateOf(initialPasteText) }
     var autoDetectCard by remember { mutableStateOf(true) }
     val ownerCards = remember(cards, defaultOwner) {
         cards.filter { it.owner == defaultOwner } + cards.filter { it.owner != defaultOwner }
     }
     var selectedCard by remember { mutableStateOf(ownerCards.firstOrNull()) }
-    var saveAsPattern by remember { mutableStateOf(true) }
+    var saveAsPattern by remember { mutableStateOf(false) }
     var keywordHint by remember { mutableStateOf("") }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
+
+    val previewResult = remember(pasteText, autoDetectCard, selectedCard, cards, defaultOwner) {
+        if (pasteText.isBlank()) null
+        else viewModel.previewParsedMessage(
+            rawText = pasteText,
+            forcedCardId = if (autoDetectCard) null else selectedCard?.id
+        )
+    }
 
     // 수동 입력 상태
     var manualMerchant by remember { mutableStateOf("") }
@@ -628,32 +675,85 @@ fun AddOrPasteTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("결제 내역 추가 & 문자 복붙 인식", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+        title = {
+            Text(
+                text = if (initialSource == "SHARE") "공유받은 결제 메시지 등록" else "결제 내역 추가 & 문자 복붙 인식",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TabRow(selectedTabIndex = tabIndex) {
-                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("문자·카톡 복붙") })
+                    Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("공유 · 문자복붙") })
                     Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("직접 입력") })
                 }
 
                 if (tabIndex == 0) {
-                    Text(
-                        text = "인식되지 않은 카드 문자나 카카오톡 결제 알림을 복사해 그대로 붙여넣으세요.",
-                        fontSize = 12.sp,
-                        color = SlateTextSecondary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val clip = viewModel.readClipboardText(context)
+                                if (clip.isNotBlank()) pasteText = clip
+                                else feedbackMsg = "클립보드에 복사된 텍스트가 없습니다."
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("📋 클립보드 불러오기", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (pasteText.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { pasteText = "" }
+                            ) {
+                                Text("비우기", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = pasteText,
-                        onValueChange = { pasteText = it },
-                        label = { Text("메시지 전문 붙여넣기") },
+                        onValueChange = {
+                            pasteText = it
+                            feedbackMsg = null
+                        },
+                        label = { Text("결제 문자 · 카톡 알림 붙여넣기 (여러 건 가능)") },
                         placeholder = { Text("[KB국민카드] 오동호님 12/09 15,000원 일시불 GS칼텍스") },
                         minLines = 3,
-                        maxLines = 5,
+                        maxLines = 6,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (previewResult != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EmeraldLight)
+                                .padding(10.dp)
+                        ) {
+                            Column {
+                                Text(
+                                    text = "✅ 자동 인식 미리보기",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldGreen
+                                )
+                                Text(
+                                    text = "${previewResult.card.name} · ${previewResult.category.emoji} ${previewResult.merchant} · ${formatWon(previewResult.amount)}" +
+                                        if (previewResult.isCancelled) " (승인취소)" else "",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF064E3B)
+                                )
+                            }
+                        }
+                    }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = autoDetectCard, onCheckedChange = { autoDetectCard = it })
@@ -729,7 +829,8 @@ fun AddOrPasteTransactionDialog(
                         rawMessage = pasteText,
                         selectedCardId = if (autoDetectCard) null else selectedCard?.id,
                         registerAsPattern = saveAsPattern,
-                        customKeywordHint = keywordHint
+                        customKeywordHint = keywordHint,
+                        source = initialSource
                     ) { ok, msg ->
                         if (ok) {
                             viewModel.showToast(msg)

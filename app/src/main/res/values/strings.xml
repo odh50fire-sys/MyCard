@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">부부 카드매니저</string>
-    <string name="notification_listener_label">부부 카드매니저 결제 알림 자동 수집</string>
 </resources>

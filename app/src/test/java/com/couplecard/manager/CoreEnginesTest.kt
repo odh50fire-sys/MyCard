@@ -167,4 +167,25 @@ class CoreEnginesTest {
         assertNotNull(kbFuel)
         assertTrue(kbFuel?.isCapExhausted == true)
     }
+
+    @Test
+    fun batchPasteSplitsMultipleMessagesCleanly() {
+        val batch = """
+            [KB국민카드]
+            오동호님 12/09 10:00
+            GS칼텍스
+            40,000원 일시불
+
+            [삼성카드]
+            오동호님 12/09 12:30
+            이마트 대구점
+            65,000원 일시불
+        """.trimIndent()
+        val blocks = CardMessageParser.splitIntoCandidateMessages(batch)
+        assertEquals(2, blocks.size)
+        val p1 = CardMessageParser.parsePaymentMessage(blocks[0], deviceOwner = CardOwner.DONGHO, cards = cards, customPatterns = emptyList())
+        val p2 = CardMessageParser.parsePaymentMessage(blocks[1], deviceOwner = CardOwner.DONGHO, cards = cards, customPatterns = emptyList())
+        assertEquals(40_000L, p1?.amount)
+        assertEquals(65_000L, p2?.amount)
+    }
 }
